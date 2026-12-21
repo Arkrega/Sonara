@@ -138,6 +138,12 @@ import com.sonara.music.discord.DiscordTemplateRenderer
 import com.sonara.music.discord.PresenceStatus
 import com.sonara.music.constants.EnableLastFMScrobblingKey
 import com.sonara.music.constants.EnableSongCacheKey
+import com.sonara.music.constants.EnhancerBalanceKey
+import com.sonara.music.constants.EnhancerBassKey
+import com.sonara.music.constants.EnhancerClarityKey
+import com.sonara.music.constants.EnhancerCompressorKey
+import com.sonara.music.constants.EnhancerEnabledKey
+import com.sonara.music.constants.EnhancerWidthKey
 import com.sonara.music.constants.HideExplicitKey
 import com.sonara.music.constants.HideVideoSongsKey
 import com.sonara.music.constants.HistoryDuration
@@ -160,6 +166,14 @@ import com.sonara.music.constants.PreventDuplicateTracksInQueueKey
 import com.sonara.music.constants.RememberShuffleAndRepeatKey
 import com.sonara.music.constants.RepeatModeKey
 import com.sonara.music.constants.ResumeOnBluetoothConnectKey
+import com.sonara.music.constants.ReverbDampingKey
+import com.sonara.music.constants.ReverbDecayKey
+import com.sonara.music.constants.ReverbDryLevelKey
+import com.sonara.music.constants.ReverbEnabledKey
+import com.sonara.music.constants.ReverbPresetKey
+import com.sonara.music.constants.ReverbRoomSizeKey
+import com.sonara.music.constants.ReverbWetLevelKey
+import com.sonara.music.constants.ReverbWidthKey
 import com.sonara.music.constants.ScrobbleDelayPercentKey
 import com.sonara.music.constants.ScrobbleDelaySecondsKey
 import com.sonara.music.constants.ScrobbleMinSongDurationKey
@@ -184,7 +198,13 @@ import com.sonara.music.eq.EqualizerService
 import com.sonara.music.eq.audio.CustomEqualizerAudioProcessor
 import com.sonara.music.eq.audio.RegaReverbAudioProcessor
 import com.sonara.music.eq.audio.RegaReverbManager
+import com.sonara.music.eq.audio.SoundEnhancerAudioProcessor
+import com.sonara.music.eq.audio.SoundEnhancerManager
 import com.sonara.music.eq.data.EQProfileRepository
+import com.sonara.music.eq.data.ReverbConfig
+import com.sonara.music.eq.data.ReverbPresetType
+import com.sonara.music.eq.data.toEnhancerConfig
+import com.sonara.music.eq.data.toReverbConfig
 import com.sonara.music.extensions.SilentHandler
 import com.sonara.music.extensions.collect
 import com.sonara.music.extensions.collectLatest
@@ -444,6 +464,7 @@ class MusicService :
     private val playerNormalizationProcessors = HashMap<Player, VolumeNormalizationAudioProcessor>()
     private val playerEqualizerProcessors = HashMap<Player, CustomEqualizerAudioProcessor>()
     private val playerReverbProcessors = HashMap<Player, RegaReverbAudioProcessor>()
+    private val playerEnhancerProcessors = HashMap<Player, SoundEnhancerAudioProcessor>()
 
     private var loudnessSetupJob: Job? = null
     private var loudnessSetupGeneration: Long = 0L
@@ -961,6 +982,24 @@ class MusicService :
                 secondaryPlayer?.setOffloadEnabled(useOffload)
             }
 
+        // Persisted Sound Enhancer state drives the native Rust DSP from the
+        // first frame of playback, without waiting for the Equalizer screen.
+        dataStore.data
+            .map { prefs -> prefs.toEnhancerConfig() }
+            .distinctUntilChanged()
+            .collectLatest(scope) { config ->
+                SoundEnhancerManager.applyConfig(config)
+            }
+
+        // Hydrate the Reverb engine from DataStore on cold start too, so saved
+        // reverb settings keep working even if Settings > Equalizer is never opened.
+        dataStore.data
+            .map { prefs -> prefs.toReverbConfig() }
+            .distinctUntilChanged()
+            .collectLatest(scope) { config ->
+                RegaReverbManager.applyFullConfig(config)
+            }
+
         dataStore.data
             .map { (it[PauseListenHistoryKey] ?: false) to ((it[HistoryDuration] ?: 30f) * 1000).toLong() }
             .distinctUntilChanged()
@@ -1313,6 +1352,7 @@ class MusicService :
         val normalizationProcessor = VolumeNormalizationAudioProcessor()
         val eqProcessor = CustomEqualizerAudioProcessor()
         val reverbProcessor = RegaReverbAudioProcessor()
+        val enhancerProcessor = SoundEnhancerAudioProcessor()
 
         val silenceProcessor = SilenceDetectorAudioProcessor { handleLongSilenceDetected() }
 
@@ -1338,7 +1378,16 @@ class MusicService :
                 .setMediaSourceFactory(
                     createMediaSourceFactory(normalizationProcessor) { createdPlayer },
                 )
-                .setRenderersFactory(createRenderersFactory(normalizationProcessor, eqProcessor, reverbProcessor, silenceProcessor, useAudioTrackPlaybackParams))
+                .setRenderersFactory(
+                    createRenderersFactory(
+                        normalizationProcessor,
+                        eqProcessor,
+                        reverbProcessor,
+                        enhancerProcessor,
+                        silenceProcessor,
+                        useAudioTrackPlaybackParams,
+                    ),
+                )
                 .setLoadControl(
                     DefaultLoadControl
                         .Builder()
@@ -1365,7 +1414,9 @@ class MusicService :
         playerSilenceProcessors[player] = silenceProcessor
         playerEqualizerProcessors[player] = eqProcessor
         playerReverbProcessors[player] = reverbProcessor
+        playerEnhancerProcessors[player] = enhancerProcessor
         RegaReverbManager.addAudioProcessor(reverbProcessor)
+        SoundEnhancerManager.addAudioProcessor(enhancerProcessor)
         equalizerService.addAudioProcessor(eqProcessor)
 
         if (prefs != null) {
@@ -4070,6 +4121,7 @@ class MusicService :
         normalizationProcessor: VolumeNormalizationAudioProcessor,
         eqProcessor: CustomEqualizerAudioProcessor,
         reverbProcessor: RegaReverbAudioProcessor,
+        enhancerProcessor: SoundEnhancerAudioProcessor,
         silenceProcessor: SilenceDetectorAudioProcessor,
         useAudioTrackPlaybackParams: Boolean,
     ) = object : DefaultRenderersFactory(this) {
@@ -4131,6 +4183,7 @@ class MusicService :
                         normalizationProcessor,
                         eqProcessor,
                         reverbProcessor,
+                        enhancerProcessor,
                         silenceProcessor,
                         AudioSpectrumProcessor(),
                     ),
@@ -5192,6 +5245,7 @@ class MusicService :
         playerSilenceProcessors.remove(player)
         playerEqualizerProcessors.remove(player)?.let(equalizerService::removeAudioProcessor)
         playerReverbProcessors.remove(player)?.let(RegaReverbManager::removeAudioProcessor)
+        playerEnhancerProcessors.remove(player)?.let(SoundEnhancerManager::removeAudioProcessor)
         player.release()
     }
 

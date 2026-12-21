@@ -107,6 +107,8 @@ import com.sonara.music.constants.SwipeToRemoveSongKey
 import com.sonara.music.constants.SwipeToSongKey
 import com.sonara.music.constants.UseNewMiniPlayerDesignKey
 import com.sonara.music.constants.UseNewPlayerDesignKey
+import com.sonara.music.constants.VisualizerStyle
+import com.sonara.music.constants.VisualizerStyleKey
 import com.sonara.music.ui.component.DefaultDialog
 import com.sonara.music.ui.component.EnumDialog
 import com.sonara.music.ui.component.IconButton
@@ -169,6 +171,12 @@ fun AppearanceSettings(
             ShowAudioVisualizerKey,
             defaultValue = true,
         )
+    val (visualizerStyle, onVisualizerStyleChange) =
+        rememberEnumPreference(
+            VisualizerStyleKey,
+            defaultValue = VisualizerStyle.BARS,
+        )
+    var showVisualizerStyleDialog by rememberSaveable { mutableStateOf(false) }
 
     val (useNewPlayerDesign, onUseNewPlayerDesignChange) =
         rememberPreference(
@@ -530,6 +538,27 @@ fun AppearanceSettings(
                 )
             }
         }
+    }
+
+    if (showVisualizerStyleDialog) {
+        EnumDialog(
+            onDismiss = { showVisualizerStyleDialog = false },
+            onSelect = {
+                onVisualizerStyleChange(it)
+                showVisualizerStyleDialog = false
+            },
+            title = stringResource(R.string.visualizer_style),
+            current = visualizerStyle,
+            values = VisualizerStyle.entries.toList(),
+            valueText = {
+                when (it) {
+                    VisualizerStyle.BARS -> stringResource(R.string.visualizer_style_bars)
+                    VisualizerStyle.MIRROR -> stringResource(R.string.visualizer_style_mirror)
+                    VisualizerStyle.WAVE -> stringResource(R.string.visualizer_style_wave)
+                    VisualizerStyle.PULSE -> stringResource(R.string.visualizer_style_pulse)
+                }
+            },
+        )
     }
 
     if (showLiquidGlassPresetDialog) {
@@ -1070,6 +1099,25 @@ fun AppearanceSettings(
                             onClick = { onShowAudioVisualizerChange(!showAudioVisualizer) },
                         ),
                     )
+                    if (showAudioVisualizer) {
+                        add(
+                            Material3SettingsItem(
+                                icon = painterResource(R.drawable.graphic_eq),
+                                title = { Text(stringResource(R.string.visualizer_style)) },
+                                description = {
+                                    Text(
+                                        when (visualizerStyle) {
+                                            VisualizerStyle.BARS -> stringResource(R.string.visualizer_style_bars)
+                                            VisualizerStyle.MIRROR -> stringResource(R.string.visualizer_style_mirror)
+                                            VisualizerStyle.WAVE -> stringResource(R.string.visualizer_style_wave)
+                                            VisualizerStyle.PULSE -> stringResource(R.string.visualizer_style_pulse)
+                                        },
+                                    )
+                                },
+                                onClick = { showVisualizerStyleDialog = true },
+                            ),
+                        )
+                    }
                     add(
                         Material3SettingsItem(
                             icon = painterResource(R.drawable.speed),

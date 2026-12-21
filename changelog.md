@@ -1,3 +1,17 @@
+---v2.2.0
+# SONARA 2.2.0
+
+Sonara Sound Enhancer, four visualizer styles, and audio-effect settings that survive every cold start
+
+## Highlights
+- New **Sonara Sound Enhancer** processed natively in Rust (`sonara-core`): low-shelf **Bass** (110 Hz, up to +12 dB), high-shelf **Clarity** (5.2 kHz, up to +12 dB), mid/side **Stereo Width** (0–150%), **Balance** (L/C/R), and a feed-forward **Loudness Compressor** for night listening — with a bit-exact Kotlin fallback when the native library is unavailable
+- Six one-tap enhancer presets — **Flat, Bass Boost, Vocal Clarity, Live Stage, Night Mode, Wide Stereo** — plus per-slider fine tuning in a new Sound Enhancer card on the Equalizer screen
+- The enhancer sits after EQ and Reverb in the ExoPlayer audio chain, so boosts are compressed and clamped cleanly without wrap-around
+- **Four Audio Visualizer styles** in Appearance → **Visualizer style**: **Bars**, **Mirror** (low frequencies in the center), **Wave** (smooth oscilloscope line), and **Pulse** (concentric bass/mid/treble rings)
+- Fixed **Reverb persistence across cold starts**: the Reverb engine now hydrates from DataStore as soon as `MusicService` starts instead of waiting for the Equalizer screen to be opened
+- Reverb changes are now persisted as a single atomic snapshot (enabled state, preset, and all six sliders), preventing a custom tweak made after picking a preset from being mixed with stale values from another preset
+- Sound Enhancer state is likewise persisted atomically and restored before the first frame of playback
+
 ---v2.1.1
 # SONARA 2.1.1
 

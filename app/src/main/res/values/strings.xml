@@ -355,4 +355,26 @@
     <string name="show_audio_visualizer">Audio visualizer</string>
     <string name="show_audio_visualizer_desc">Display real-time Liquid Glass spectrum bars in the player</string>
     <string name="crop_apply">Apply</string>
+    <string name="visualizer_style">Visualizer style</string>
+    <string name="visualizer_style_desc">Choose how the audio spectrum is drawn</string>
+    <string name="visualizer_style_bars">Bars</string>
+    <string name="visualizer_style_mirror">Mirror</string>
+    <string name="visualizer_style_wave">Wave</string>
+    <string name="visualizer_style_pulse">Pulse</string>
+    <string name="enhancer_title">Sonara Sound Enhancer</string>
+    <string name="enhancer_desc">Native bass, clarity, stereo width, balance and loudness compression</string>
+    <string name="enhancer_preset_flat">Flat</string>
+    <string name="enhancer_preset_bass">Bass Boost</string>
+    <string name="enhancer_preset_vocal">Vocal Clarity</string>
+    <string name="enhancer_preset_live">Live Stage</string>
+    <string name="enhancer_preset_night">Night Mode</string>
+    <string name="enhancer_preset_wide">Wide Stereo</string>
+    <string name="enhancer_bass">Bass</string>
+    <string name="enhancer_clarity">Clarity</string>
+    <string name="enhancer_width">Stereo Width</string>
+    <string name="enhancer_balance">Balance</string>
+    <string name="enhancer_compressor">Loudness Compressor</string>
+    <string name="enhancer_compressor_desc">Evens out loud and quiet passages (night mode)</string>
+    <string name="enhancer_active">ACTIVE · NATIVE RUST DSP</string>
+    <string name="enhancer_idle">Enabled · move a slider or pick a preset to hear it</string>
 </resources>

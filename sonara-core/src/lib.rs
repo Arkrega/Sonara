@@ -385,6 +385,111 @@ pub extern "system" fn Java_com_sonara_music_utils_SonaraNativeCore_nativeProces
 }
 
 #[no_mangle]
+pub extern "system" fn Java_com_sonara_music_utils_SonaraNativeCore_nativeCreateEnhancer(
+    _env: JNIEnv,
+    _class: JClass,
+    sample_rate: jint,
+) -> jlong {
+    if sample_rate <= 0 {
+        return 0;
+    }
+    Box::into_raw(Box::new(dsp::NativeEnhancer::new(sample_rate))) as jlong
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_sonara_music_utils_SonaraNativeCore_nativeSetEnhancerParams(
+    _env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    bass_db: jfloat,
+    clarity_db: jfloat,
+    width: jfloat,
+    balance: jfloat,
+    compressor: jboolean,
+) {
+    if handle == 0 {
+        return;
+    }
+    let enhancer = unsafe { &mut *(handle as *mut dsp::NativeEnhancer) };
+    enhancer.set_parameters(bass_db, clarity_db, width, balance, compressor != JNI_FALSE);
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_sonara_music_utils_SonaraNativeCore_nativeResetEnhancer(
+    _env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+) {
+    if handle == 0 {
+        return;
+    }
+    let enhancer = unsafe { &mut *(handle as *mut dsp::NativeEnhancer) };
+    enhancer.reset();
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_sonara_music_utils_SonaraNativeCore_nativeDestroyEnhancer(
+    _env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+) {
+    if handle == 0 {
+        return;
+    }
+    unsafe {
+        drop(Box::from_raw(handle as *mut dsp::NativeEnhancer));
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_sonara_music_utils_SonaraNativeCore_nativeProcessEnhancerDirect(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    input: JByteBuffer,
+    input_pos: jint,
+    output: JByteBuffer,
+    output_pos: jint,
+    frame_count: jint,
+    channels: jint,
+) -> jboolean {
+    if handle == 0 || frame_count < 0 || (channels != 1 && channels != 2) {
+        return JNI_FALSE;
+    }
+    let fc = frame_count as usize;
+    let ch = channels as usize;
+    let byte_len = match fc.checked_mul(ch).and_then(|n| n.checked_mul(2)) {
+        Some(n) => n,
+        None => return JNI_FALSE,
+    };
+
+    let in_slice = match direct_in_slice(&env, &input, input_pos, byte_len) {
+        Some(s) => s,
+        None => {
+            clear_pending_exception(&mut env);
+            return JNI_FALSE;
+        }
+    };
+    let out_slice = match direct_out_slice(&env, &output, output_pos, byte_len) {
+        Some(s) => s,
+        None => {
+            clear_pending_exception(&mut env);
+            return JNI_FALSE;
+        }
+    };
+    if std::ptr::eq(in_slice.as_ptr(), out_slice.as_ptr()) {
+        return JNI_FALSE;
+    }
+
+    let enhancer = unsafe { &mut *(handle as *mut dsp::NativeEnhancer) };
+    if enhancer.process_pcm16(in_slice, out_slice, fc, ch) {
+        JNI_TRUE
+    } else {
+        JNI_FALSE
+    }
+}
+
+#[no_mangle]
 pub extern "system" fn Java_com_sonara_music_utils_SonaraNativeCore_nativeComputeSpectrumBarsDirect(
     mut env: JNIEnv,
     _class: JClass,

@@ -118,6 +118,54 @@ object SonaraNativeCore {
         )
     }
 
+    fun createEnhancer(sampleRate: Int): Long {
+        if (!isAvailable || sampleRate <= 0) return 0L
+        return nativeCreateEnhancer(sampleRate)
+    }
+
+    fun setEnhancerParams(
+        handle: Long,
+        bassDb: Float,
+        clarityDb: Float,
+        width: Float,
+        balance: Float,
+        compressor: Boolean,
+    ) {
+        if (!isAvailable || handle == 0L) return
+        nativeSetEnhancerParams(handle, bassDb, clarityDb, width, balance, compressor)
+    }
+
+    fun resetEnhancer(handle: Long) {
+        if (!isAvailable || handle == 0L) return
+        nativeResetEnhancer(handle)
+    }
+
+    fun destroyEnhancer(handle: Long) {
+        if (!isAvailable || handle == 0L) return
+        nativeDestroyEnhancer(handle)
+    }
+
+    fun processEnhancerDirect(
+        handle: Long,
+        input: ByteBuffer,
+        inputPos: Int,
+        output: ByteBuffer,
+        outputPos: Int,
+        frameCount: Int,
+        channels: Int,
+    ): Boolean {
+        if (!isAvailable || handle == 0L || !input.isDirect || !output.isDirect) return false
+        return nativeProcessEnhancerDirect(
+            handle,
+            input,
+            inputPos,
+            output,
+            outputPos,
+            frameCount,
+            channels,
+        )
+    }
+
     fun computeSpectrumBarsDirect(
         input: ByteBuffer,
         inputPos: Int,
@@ -187,6 +235,36 @@ object SonaraNativeCore {
         wet: Float,
         wet1: Float,
         wet2: Float,
+    ): Boolean
+
+    @JvmStatic
+    private external fun nativeCreateEnhancer(sampleRate: Int): Long
+
+    @JvmStatic
+    private external fun nativeSetEnhancerParams(
+        handle: Long,
+        bassDb: Float,
+        clarityDb: Float,
+        width: Float,
+        balance: Float,
+        compressor: Boolean,
+    )
+
+    @JvmStatic
+    private external fun nativeResetEnhancer(handle: Long)
+
+    @JvmStatic
+    private external fun nativeDestroyEnhancer(handle: Long)
+
+    @JvmStatic
+    private external fun nativeProcessEnhancerDirect(
+        handle: Long,
+        input: ByteBuffer,
+        inputPos: Int,
+        output: ByteBuffer,
+        outputPos: Int,
+        frameCount: Int,
+        channels: Int,
     ): Boolean
 
     @JvmStatic

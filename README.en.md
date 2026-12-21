@@ -85,7 +85,7 @@
 | Layer | Technology | Highlights |
 |---|---|---|
 | **Interface** | Jetpack Compose + AGSL Liquid Glass | Real-time optical glass refraction with **Crystal**, **Balanced**, & **Frosted** presets |
-| **Native DSP Engine** | Rust (`sonara-core`) Direct `ByteBuffer` | Zero-copy Parametric EQ, Gain Normalization, Stereo Reverb, & 24-band FFT without heap churn |
+| **Native DSP Engine** | Rust (`sonara-core`) Direct `ByteBuffer` | Zero-copy Parametric EQ, Sound Enhancer, Gain Normalization, Stereo Reverb, & 24-band FFT without heap churn |
 | **Network & Playback** | `SharedHttpPool` + Media3 ExoPlayer | Fast `500ms` audio start, unified connection pool, & smart next-track pre-caching |
 | **Lean Footprint** | R8 Full Obfuscation + Resource Shrinking | Compact **~6.16 MB** FOSS release APK (`~150 KB/ABI` native Rust library) |
 
@@ -112,8 +112,9 @@
     <td width="50%" valign="top">
 
 ### 🎛️ Audio & Native Rust DSP
-- Zero-permission 24-band real-time **Liquid Glass Audio Visualizer**
-- **Parametric Equalizer**, AutoEQ profile import, & **Stereo Reverb** processed natively in Rust
+- Zero-permission 24-band real-time **Liquid Glass Audio Visualizer** with 4 styles: **Bars, Mirror, Wave, & Pulse**
+- **Sonara Sound Enhancer** — bass, clarity, stereo width, balance, & loudness compressor with 6 presets, processed natively in Rust
+- **Parametric Equalizer**, AutoEQ profile import, & **Stereo Reverb** processed natively in Rust (persisted from cold start)
 - Multi-format volume normalization (`PCM16/24/32/Float`) & seamless *Crossfade*
 - Real-time playback speed, pitch transpose, and **Varispeed** control
 - Low-CPU native processing with transparent Kotlin fallback

@@ -492,9 +492,586 @@ pub fn compute_spectrum_bars(
     true
 }
 
+const ENHANCER_BASS_FREQ_HZ: f32 = 110.0;
+const ENHANCER_CLARITY_FREQ_HZ: f32 = 5200.0;
+const ENHANCER_SHELF_SLOPE: f32 = 0.9;
+const ENHANCER_MAX_SHELF_DB: f32 = 12.0;
+const ENHANCER_MAX_WIDTH: f32 = 1.5;
+const ENHANCER_COMP_THRESHOLD_DB: f32 = -14.0;
+const ENHANCER_COMP_RATIO: f32 = 3.0;
+const ENHANCER_COMP_ATTACK_MS: f32 = 12.0;
+const ENHANCER_COMP_RELEASE_MS: f32 = 140.0;
+const ENHANCER_ACTIVE_EPSILON: f32 = 0.01;
+
+#[derive(Clone, Copy)]
+struct EnhancerBiquad {
+    b0: f32,
+    b1: f32,
+    b2: f32,
+    a1: f32,
+    a2: f32,
+    z1: f32,
+    z2: f32,
+}
+
+impl EnhancerBiquad {
+    fn identity() -> Self {
+        Self {
+            b0: 1.0,
+            b1: 0.0,
+            b2: 0.0,
+            a1: 0.0,
+            a2: 0.0,
+            z1: 0.0,
+            z2: 0.0,
+        }
+    }
+
+    fn sanitize(mut self) -> Self {
+        let values = [self.b0, self.b1, self.b2, self.a1, self.a2];
+        if values.iter().any(|v| !v.is_finite()) {
+            self.b0 = 1.0;
+            self.b1 = 0.0;
+            self.b2 = 0.0;
+            self.a1 = 0.0;
+            self.a2 = 0.0;
+        }
+        self
+    }
+
+    fn low_shelf(sample_rate: f32, freq_hz: f32, gain_db: f32, slope: f32) -> Self {
+        let a = 10.0f32.powf(gain_db / 40.0);
+        let w0 = 2.0 * F32_PI * (freq_hz.clamp(20.0, sample_rate * 0.45) / sample_rate);
+        let cos_w0 = w0.cos();
+        let sin_w0 = w0.sin();
+        let alpha_arg = ((a + 1.0 / a) * (1.0 / slope - 1.0) + 2.0).max(0.0);
+        let alpha = sin_w0 * 0.5 * alpha_arg.sqrt();
+        let two_sqrt_a_alpha = 2.0 * a.sqrt() * alpha;
+        let a0 = (a + 1.0) + (a - 1.0) * cos_w0 + two_sqrt_a_alpha;
+        if a0.abs() < 1.0e-9 {
+            return Self::identity();
+        }
+        Self {
+            b0: a * ((a + 1.0) - (a - 1.0) * cos_w0 + two_sqrt_a_alpha) / a0,
+            b1: 2.0 * a * ((a - 1.0) - (a + 1.0) * cos_w0) / a0,
+            b2: a * ((a + 1.0) - (a - 1.0) * cos_w0 - two_sqrt_a_alpha) / a0,
+            a1: -2.0 * ((a - 1.0) + (a + 1.0) * cos_w0) / a0,
+            a2: ((a + 1.0) + (a - 1.0) * cos_w0 - two_sqrt_a_alpha) / a0,
+            z1: 0.0,
+            z2: 0.0,
+        }
+        .sanitize()
+    }
+
+    fn high_shelf(sample_rate: f32, freq_hz: f32, gain_db: f32, slope: f32) -> Self {
+        let a = 10.0f32.powf(gain_db / 40.0);
+        let w0 = 2.0 * F32_PI * (freq_hz.clamp(20.0, sample_rate * 0.45) / sample_rate);
+        let cos_w0 = w0.cos();
+        let sin_w0 = w0.sin();
+        let alpha_arg = ((a + 1.0 / a) * (1.0 / slope - 1.0) + 2.0).max(0.0);
+        let alpha = sin_w0 * 0.5 * alpha_arg.sqrt();
+        let two_sqrt_a_alpha = 2.0 * a.sqrt() * alpha;
+        let a0 = (a + 1.0) - (a - 1.0) * cos_w0 + two_sqrt_a_alpha;
+        if a0.abs() < 1.0e-9 {
+            return Self::identity();
+        }
+        Self {
+            b0: a * ((a + 1.0) + (a - 1.0) * cos_w0 + two_sqrt_a_alpha) / a0,
+            b1: -2.0 * a * ((a - 1.0) + (a + 1.0) * cos_w0) / a0,
+            b2: a * ((a + 1.0) + (a - 1.0) * cos_w0 - two_sqrt_a_alpha) / a0,
+            a1: 2.0 * ((a - 1.0) - (a + 1.0) * cos_w0) / a0,
+            a2: ((a + 1.0) + (a - 1.0) * cos_w0 - two_sqrt_a_alpha) / a0,
+            z1: 0.0,
+            z2: 0.0,
+        }
+        .sanitize()
+    }
+
+    #[inline]
+    fn process(&mut self, x: f32) -> f32 {
+        let y = self.b0 * x + self.z1;
+        let z1 = self.b1 * x - self.a1 * y + self.z2;
+        let z2 = self.b2 * x - self.a2 * y;
+        self.z1 = if z1.is_finite() { z1 } else { 0.0 };
+        self.z2 = if z2.is_finite() { z2 } else { 0.0 };
+        if y.is_finite() {
+            y
+        } else {
+            0.0
+        }
+    }
+
+    fn reset(&mut self) {
+        self.z1 = 0.0;
+        self.z2 = 0.0;
+    }
+}
+
+struct EnhancerCompressor {
+    enabled: bool,
+    threshold_lin: f32,
+    slope: f32,
+    attack_coeff: f32,
+    release_coeff: f32,
+    detector: f32,
+}
+
+impl EnhancerCompressor {
+    fn new(sample_rate: f32) -> Self {
+        let threshold_lin = 10.0f32.powf(ENHANCER_COMP_THRESHOLD_DB / 20.0);
+        let slope = 1.0 - 1.0 / ENHANCER_COMP_RATIO;
+        Self {
+            enabled: false,
+            threshold_lin,
+            slope,
+            attack_coeff: Self::coefficient(ENHANCER_COMP_ATTACK_MS, sample_rate),
+            release_coeff: Self::coefficient(ENHANCER_COMP_RELEASE_MS, sample_rate),
+            detector: 0.0,
+        }
+    }
+
+    fn coefficient(ms: f32, sample_rate: f32) -> f32 {
+        let samples = (ms * 0.001 * sample_rate).max(1.0);
+        1.0 - (-1.0 / samples).exp()
+    }
+
+    #[inline]
+    fn update_detector(&mut self, level: f32) {
+        let coeff = if level > self.detector {
+            self.attack_coeff
+        } else {
+            self.release_coeff
+        };
+        let next = self.detector + (level - self.detector) * coeff;
+        self.detector = if next.is_finite() { next.max(0.0) } else { 0.0 };
+    }
+
+    #[inline]
+    fn gain(&self) -> f32 {
+        if self.detector > self.threshold_lin {
+            (self.threshold_lin / self.detector).powf(self.slope)
+        } else {
+            1.0
+        }
+    }
+
+    #[inline]
+    fn process_mono(&mut self, x: f32) -> f32 {
+        self.update_detector(x.abs());
+        let y = x * self.gain();
+        if y.is_finite() {
+            y
+        } else {
+            0.0
+        }
+    }
+
+    #[inline]
+    fn process_stereo(&mut self, l: f32, r: f32) -> (f32, f32) {
+        self.update_detector(l.abs().max(r.abs()));
+        let gain = self.gain();
+        let out_l = l * gain;
+        let out_r = r * gain;
+        (
+            if out_l.is_finite() { out_l } else { 0.0 },
+            if out_r.is_finite() { out_r } else { 0.0 },
+        )
+    }
+
+    fn reset(&mut self) {
+        self.detector = 0.0;
+    }
+}
+
+/// Native sound enhancer: low shelf (bass), high shelf (clarity), M/S stereo
+/// width, balance, and a feed-forward RMS-style compressor with soft timing.
+pub struct NativeEnhancer {
+    sample_rate: f32,
+    bass: EnhancerBiquad,
+    clarity: EnhancerBiquad,
+    compressor: EnhancerCompressor,
+    bass_db: f32,
+    clarity_db: f32,
+    width: f32,
+    balance: f32,
+    bass_active: bool,
+    clarity_active: bool,
+}
+
+impl NativeEnhancer {
+    pub fn new(sample_rate: i32) -> Self {
+        let sr = (sample_rate.max(8000)) as f32;
+        let mut enhancer = Self {
+            sample_rate: sr,
+            bass: EnhancerBiquad::identity(),
+            clarity: EnhancerBiquad::identity(),
+            compressor: EnhancerCompressor::new(sr),
+            bass_db: 0.0,
+            clarity_db: 0.0,
+            width: 1.0,
+            balance: 0.0,
+            bass_active: false,
+            clarity_active: false,
+        };
+        enhancer.rebuild_filters();
+        enhancer
+    }
+
+    fn rebuild_filters(&mut self) {
+        if self.bass_db.abs() > ENHANCER_ACTIVE_EPSILON {
+            self.bass = EnhancerBiquad::low_shelf(
+                self.sample_rate,
+                ENHANCER_BASS_FREQ_HZ,
+                self.bass_db,
+                ENHANCER_SHELF_SLOPE,
+            );
+            self.bass_active = true;
+        } else {
+            self.bass = EnhancerBiquad::identity();
+            self.bass_active = false;
+        }
+        if self.clarity_db.abs() > ENHANCER_ACTIVE_EPSILON {
+            self.clarity = EnhancerBiquad::high_shelf(
+                self.sample_rate,
+                ENHANCER_CLARITY_FREQ_HZ,
+                self.clarity_db,
+                ENHANCER_SHELF_SLOPE,
+            );
+            self.clarity_active = true;
+        } else {
+            self.clarity = EnhancerBiquad::identity();
+            self.clarity_active = false;
+        }
+    }
+
+    pub fn set_parameters(
+        &mut self,
+        bass_db: f32,
+        clarity_db: f32,
+        width: f32,
+        balance: f32,
+        compressor: bool,
+    ) {
+        let bass_db = if bass_db.is_finite() {
+            bass_db.clamp(0.0, ENHANCER_MAX_SHELF_DB)
+        } else {
+            0.0
+        };
+        let clarity_db = if clarity_db.is_finite() {
+            clarity_db.clamp(0.0, ENHANCER_MAX_SHELF_DB)
+        } else {
+            0.0
+        };
+        let width = if width.is_finite() {
+            width.clamp(0.0, ENHANCER_MAX_WIDTH)
+        } else {
+            1.0
+        };
+        let balance = if balance.is_finite() {
+            balance.clamp(-1.0, 1.0)
+        } else {
+            0.0
+        };
+
+        let filters_dirty =
+            (bass_db - self.bass_db).abs() > 1.0e-4 || (clarity_db - self.clarity_db).abs() > 1.0e-4;
+        self.bass_db = bass_db;
+        self.clarity_db = clarity_db;
+        if filters_dirty {
+            self.rebuild_filters();
+        }
+        self.width = width;
+        self.balance = balance;
+        self.compressor.enabled = compressor;
+    }
+
+    pub fn reset(&mut self) {
+        self.bass.reset();
+        self.clarity.reset();
+        self.compressor.reset();
+    }
+
+    fn bypass(&self) -> bool {
+        !self.bass_active
+            && !self.clarity_active
+            && (self.width - 1.0).abs() <= 1.0e-4
+            && self.balance.abs() <= 1.0e-4
+            && !self.compressor.enabled
+    }
+
+    pub fn process_pcm16(
+        &mut self,
+        input: &[u8],
+        output: &mut [u8],
+        frame_count: usize,
+        channels: usize,
+    ) -> bool {
+        if channels != 1 && channels != 2 {
+            return false;
+        }
+        let byte_len = match frame_count.checked_mul(channels).and_then(|n| n.checked_mul(2)) {
+            Some(len) => len,
+            None => return false,
+        };
+        if input.len() < byte_len || output.len() < byte_len {
+            return false;
+        }
+        if byte_len == 0 {
+            return true;
+        }
+        if self.bypass() {
+            output[..byte_len].copy_from_slice(&input[..byte_len]);
+            return true;
+        }
+
+        if channels == 1 {
+            for frame in 0..frame_count {
+                let off = frame * 2;
+                let mut x = (i16::from_le_bytes([input[off], input[off + 1]]) as f32) / 32768.0;
+                if !x.is_finite() {
+                    x = 0.0;
+                }
+                if self.bass_active {
+                    x = self.bass.process(x);
+                }
+                if self.clarity_active {
+                    x = self.clarity.process(x);
+                }
+                if self.compressor.enabled {
+                    x = self.compressor.process_mono(x);
+                }
+                if self.balance > 0.0 {
+                    x *= 1.0 - self.balance;
+                } else if self.balance < 0.0 {
+                    x *= 1.0 + self.balance;
+                }
+                let pcm = ((x * 32768.0).clamp(-32768.0, 32767.0) as i32) as i16;
+                output[off..off + 2].copy_from_slice(&pcm.to_le_bytes());
+            }
+        } else {
+            for frame in 0..frame_count {
+                let off = frame * 4;
+                let mut l = (i16::from_le_bytes([input[off], input[off + 1]]) as f32) / 32768.0;
+                let mut r = (i16::from_le_bytes([input[off + 2], input[off + 3]]) as f32) / 32768.0;
+                if !l.is_finite() {
+                    l = 0.0;
+                }
+                if !r.is_finite() {
+                    r = 0.0;
+                }
+                if self.bass_active {
+                    l = self.bass.process(l);
+                    r = self.bass.process(r);
+                }
+                if self.clarity_active {
+                    l = self.clarity.process(l);
+                    r = self.clarity.process(r);
+                }
+                if (self.width - 1.0).abs() > 1.0e-4 {
+                    let mid = 0.5 * (l + r);
+                    let side = 0.5 * (l - r) * self.width;
+                    l = mid + side;
+                    r = mid - side;
+                }
+                if self.balance > 0.0 {
+                    r *= 1.0 - self.balance;
+                } else if self.balance < 0.0 {
+                    l *= 1.0 + self.balance;
+                }
+                if self.compressor.enabled {
+                    let (out_l, out_r) = self.compressor.process_stereo(l, r);
+                    l = out_l;
+                    r = out_r;
+                }
+                let pcm_l = ((l * 32768.0).clamp(-32768.0, 32767.0) as i32) as i16;
+                let pcm_r = ((r * 32768.0).clamp(-32768.0, 32767.0) as i32) as i16;
+                output[off..off + 2].copy_from_slice(&pcm_l.to_le_bytes());
+                output[off + 2..off + 4].copy_from_slice(&pcm_r.to_le_bytes());
+            }
+        }
+        true
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn sine_pcm16(frames: usize, channels: usize, sample_rate: f32, freq: f32, amp: f32) -> Vec<u8> {
+        let mut out = Vec::with_capacity(frames * channels * 2);
+        for i in 0..frames {
+            let v = (2.0 * F32_PI * freq * i as f32 / sample_rate).sin() * amp * 32767.0;
+            let s = v as i16;
+            for _ in 0..channels {
+                out.extend_from_slice(&s.to_le_bytes());
+            }
+        }
+        out
+    }
+
+    fn rms(bytes: &[u8], channel: usize, channels: usize, skip_frames: usize, frames: usize) -> f32 {
+        let mut sum = 0.0f64;
+        let count = frames - skip_frames;
+        for f in skip_frames..frames {
+            let off = (f * channels + channel) * 2;
+            let s = i16::from_le_bytes([bytes[off], bytes[off + 1]]) as f64 / 32768.0;
+            sum += s * s;
+        }
+        (sum / count as f64).sqrt() as f32
+    }
+
+    #[test]
+    fn enhancer_neutral_passthrough_is_bit_exact() {
+        let input = sine_pcm16(2048, 2, 48000.0, 440.0, 0.5);
+        let mut output = vec![0u8; input.len()];
+        let mut enhancer = NativeEnhancer::new(48000);
+        enhancer.set_parameters(0.0, 0.0, 1.0, 0.0, false);
+        assert!(enhancer.process_pcm16(&input, &mut output, 2048, 2));
+        assert_eq!(input, output);
+    }
+
+    #[test]
+    fn enhancer_bass_shelf_boosts_lows_and_leaves_highs_alone() {
+        let frames = 48_000;
+        let low = sine_pcm16(frames, 2, 48_000.0, 60.0, 0.2);
+        let high = sine_pcm16(frames, 2, 48_000.0, 6000.0, 0.2);
+        let mut low_out = vec![0u8; low.len()];
+        let mut high_out = vec![0u8; high.len()];
+
+        let mut enhancer = NativeEnhancer::new(48_000);
+        enhancer.set_parameters(12.0, 0.0, 1.0, 0.0, false);
+        assert!(enhancer.process_pcm16(&low, &mut low_out, frames, 2));
+        enhancer.reset();
+        assert!(enhancer.process_pcm16(&high, &mut high_out, frames, 2));
+
+        let low_ratio = rms(&low_out, 0, 2, 12_000, frames) / rms(&low, 0, 2, 12_000, frames);
+        let high_ratio = rms(&high_out, 0, 2, 12_000, frames) / rms(&high, 0, 2, 12_000, frames);
+        assert!(low_ratio > 2.5 && low_ratio < 4.5, "low ratio = {low_ratio}");
+        assert!((high_ratio - 1.0).abs() < 0.12, "high ratio = {high_ratio}");
+    }
+
+    #[test]
+    fn enhancer_clarity_shelf_boosts_highs() {
+        let frames = 48_000;
+        let high = sine_pcm16(frames, 2, 48_000.0, 10_000.0, 0.15);
+        let mut out = vec![0u8; high.len()];
+        let mut enhancer = NativeEnhancer::new(48_000);
+        enhancer.set_parameters(0.0, 12.0, 1.0, 0.0, false);
+        assert!(enhancer.process_pcm16(&high, &mut out, frames, 2));
+        let ratio = rms(&out, 0, 2, 12_000, frames) / rms(&high, 0, 2, 12_000, frames);
+        assert!(ratio > 2.5, "clarity ratio = {ratio}");
+    }
+
+    #[test]
+    fn enhancer_width_mono_and_balance_follow_stereo_math() {
+        let frames = 9_600;
+        let both = sine_pcm16(frames, 2, 48_000.0, 1000.0, 0.3);
+        let mut left_only = Vec::with_capacity(frames * 4);
+        for f in 0..frames {
+            let off = f * 4;
+            left_only.extend_from_slice(&both[off..off + 2]);
+            left_only.extend_from_slice(&[0u8, 0u8]);
+        }
+
+        let mut out = vec![0u8; left_only.len()];
+        let mut enhancer = NativeEnhancer::new(48_000);
+        enhancer.set_parameters(0.0, 0.0, 1.5, 0.0, false);
+        assert!(enhancer.process_pcm16(&left_only, &mut out, frames, 2));
+        let in_rms = rms(&left_only, 0, 2, 2_000, frames);
+        let left_ratio = rms(&out, 0, 2, 2_000, frames) / in_rms;
+        let right_ratio = rms(&out, 1, 2, 2_000, frames) / in_rms;
+        assert!((left_ratio - 1.25).abs() < 0.02, "width left ratio = {left_ratio}");
+        assert!((right_ratio - 0.25).abs() < 0.02, "width right ratio = {right_ratio}");
+
+        let mut mono_out = vec![0u8; left_only.len()];
+        enhancer.set_parameters(0.0, 0.0, 0.0, 0.0, false);
+        assert!(enhancer.process_pcm16(&left_only, &mut mono_out, frames, 2));
+        let mut max_diff = 0i32;
+        for f in 0..frames {
+            let off = f * 4;
+            let l = i16::from_le_bytes([mono_out[off], mono_out[off + 1]]) as i32;
+            let r = i16::from_le_bytes([mono_out[off + 2], mono_out[off + 3]]) as i32;
+            max_diff = max_diff.max((l - r).abs());
+        }
+        assert!(max_diff <= 1, "max diff = {max_diff}");
+
+        let mut bal_out = vec![0u8; both.len()];
+        enhancer.set_parameters(0.0, 0.0, 1.0, 1.0, false);
+        assert!(enhancer.process_pcm16(&both, &mut bal_out, frames, 2));
+        for f in 0..frames {
+            let off = f * 4;
+            assert_eq!(i16::from_le_bytes([bal_out[off + 2], bal_out[off + 3]]), 0);
+        }
+    }
+
+    #[test]
+    fn enhancer_compressor_tames_loud_audio_and_ignores_quiet_audio() {
+        let frames = 48_000;
+        let loud = sine_pcm16(frames, 2, 48_000.0, 2000.0, 0.8);
+        let quiet = sine_pcm16(frames, 2, 48_000.0, 2000.0, 0.05);
+        let mut loud_out = vec![0u8; loud.len()];
+        let mut quiet_out = vec![0u8; quiet.len()];
+
+        let mut enhancer = NativeEnhancer::new(48_000);
+        enhancer.set_parameters(0.0, 0.0, 1.0, 0.0, true);
+        assert!(enhancer.process_pcm16(&loud, &mut loud_out, frames, 2));
+        enhancer.reset();
+        assert!(enhancer.process_pcm16(&quiet, &mut quiet_out, frames, 2));
+
+        let loud_ratio = rms(&loud_out, 0, 2, 12_000, frames) / rms(&loud, 0, 2, 12_000, frames);
+        let quiet_ratio = rms(&quiet_out, 0, 2, 12_000, frames) / rms(&quiet, 0, 2, 12_000, frames);
+        assert!(loud_ratio > 0.25 && loud_ratio < 0.75, "loud ratio = {loud_ratio}");
+        assert!((quiet_ratio - 1.0).abs() < 0.02, "quiet ratio = {quiet_ratio}");
+        assert!(loud_ratio < quiet_ratio - 0.2);
+    }
+
+    #[test]
+    fn enhancer_limits_extreme_boost_without_wrap_around() {
+        let frames = 4_800;
+        let input = sine_pcm16(frames, 2, 48_000.0, 80.0, 0.99);
+        let mut out = vec![0u8; input.len()];
+        let mut enhancer = NativeEnhancer::new(48_000);
+        enhancer.set_parameters(12.0, 12.0, 1.5, 0.0, true);
+        assert!(enhancer.process_pcm16(&input, &mut out, frames, 2));
+
+        let mut prev_max = 0.0f32;
+        for f in 0..frames {
+            let off = f * 4;
+            for c in 0..2 {
+                let s = i16::from_le_bytes([out[off + c * 2], out[off + c * 2 + 1]]) as f32 / 32768.0;
+                assert!(s.abs() <= 1.0);
+            }
+            let peak = i16::from_le_bytes([out[off], out[off + 1]]).abs() as f32;
+            prev_max = prev_max.max(peak);
+        }
+        assert!(prev_max > 10_000.0, "output collapsed to silence");
+    }
+
+    #[test]
+    fn enhancer_reset_restores_initial_state_and_rejects_bad_input() {
+        let frames = 4_800;
+        let loud = sine_pcm16(frames, 1, 48_000.0, 1500.0, 0.9);
+        let quiet = sine_pcm16(frames, 1, 48_000.0, 1500.0, 0.04);
+
+        let mut a = NativeEnhancer::new(48_000);
+        a.set_parameters(0.0, 0.0, 1.0, 0.0, true);
+        let mut scratch = vec![0u8; loud.len()];
+        assert!(a.process_pcm16(&loud, &mut scratch, frames, 1));
+        a.reset();
+        let mut out_a = vec![0u8; quiet.len()];
+        assert!(a.process_pcm16(&quiet, &mut out_a, frames, 1));
+
+        let mut b = NativeEnhancer::new(48_000);
+        b.set_parameters(0.0, 0.0, 1.0, 0.0, true);
+        let mut out_b = vec![0u8; quiet.len()];
+        assert!(b.process_pcm16(&quiet, &mut out_b, frames, 1));
+        assert_eq!(out_a, out_b);
+
+        let mut bad_out = vec![0u8; 16];
+        assert!(!a.process_pcm16(&quiet, &mut bad_out, 2, 3));
+        let mut short_out = vec![0u8; 2];
+        assert!(!a.process_pcm16(&quiet, &mut short_out, 4, 1));
+    }
 
     #[test]
     fn eq_unity_filter_matches_preamp_gain() {

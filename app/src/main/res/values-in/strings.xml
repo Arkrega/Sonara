@@ -292,4 +292,26 @@
     <string name="show_audio_visualizer">Visualizer audio</string>
     <string name="show_audio_visualizer_desc">Tampilkan spektrum Liquid Glass real-time di pemutar</string>
     <string name="crop_apply">Terapkan</string>
+    <string name="visualizer_style">Gaya visualizer</string>
+    <string name="visualizer_style_desc">Pilih cara spektrum audio digambar</string>
+    <string name="visualizer_style_bars">Batang</string>
+    <string name="visualizer_style_mirror">Cermin</string>
+    <string name="visualizer_style_wave">Gelombang</string>
+    <string name="visualizer_style_pulse">Denyut</string>
+    <string name="enhancer_title">Sonara Sound Enhancer</string>
+    <string name="enhancer_desc">Bass, kejernihan, lebar stereo, keseimbangan, dan kompresi loudness native</string>
+    <string name="enhancer_preset_flat">Datar</string>
+    <string name="enhancer_preset_bass">Bass Boost</string>
+    <string name="enhancer_preset_vocal">Vokal Jernih</string>
+    <string name="enhancer_preset_live">Panggung Live</string>
+    <string name="enhancer_preset_night">Mode Malam</string>
+    <string name="enhancer_preset_wide">Stereo Lebar</string>
+    <string name="enhancer_bass">Bass</string>
+    <string name="enhancer_clarity">Kejernihan</string>
+    <string name="enhancer_width">Lebar Stereo</string>
+    <string name="enhancer_balance">Keseimbangan</string>
+    <string name="enhancer_compressor">Kompresor Loudness</string>
+    <string name="enhancer_compressor_desc">Meratakan bagian keras dan pelan (mode malam)</string>
+    <string name="enhancer_active">AKTIF · NATIVE RUST DSP</string>
+    <string name="enhancer_idle">Aktif · geser slider atau pilih preset untuk mendengarnya</string>
 </resources>

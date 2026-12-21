@@ -38,7 +38,7 @@
 
 <br/>
 
-**SONARA** is a modern, open-source YouTube Music client for Android built with a **Hybrid Kotlin + Rust (`sonara-core`)** architecture and **Liquid Glass** optical UI. It delivers zero-copy native Rust DSP (Parametric EQ, Volume Normalization, Stereo Reverb, 24-band real-time FFT spectrum & Shazam audio fingerprinting), synced word-by-word lyrics with AI translation, fullscreen/PiP music videos, Listen Together rooms, and an ultra-lean **~6.16 MB** FOSS release APK.
+**SONARA** is a modern, open-source YouTube Music client for Android built with a **Hybrid Kotlin + Rust (`sonara-core`)** architecture and **Liquid Glass** optical UI. It delivers zero-copy native Rust DSP (Parametric EQ, **Sound Enhancer**, Volume Normalization, Stereo Reverb, 24-band real-time FFT spectrum & Shazam audio fingerprinting), synced word-by-word lyrics with AI translation, fullscreen/PiP music videos, Listen Together rooms, and an ultra-lean **~6.16 MB** FOSS release APK.
 
 ➡️ Read the full English documentation in **[README.en.md](README.en.md)**
 
@@ -96,7 +96,7 @@
 | Komponen | Teknologi | Keunggulan |
 |---|---|---|
 | **Antarmuka** | Jetpack Compose + AGSL Liquid Glass | Refraksi kaca optik real-time dengan preset **Crystal**, **Balanced**, & **Frosted** |
-| **Mesin DSP Native** | Rust (`sonara-core`) Direct `ByteBuffer` | Parametric EQ, Normalisasi Gain, Stereo Reverb, & FFT 24-band tanpa alokasi heap tambahan |
+| **Mesin DSP Native** | Rust (`sonara-core`) Direct `ByteBuffer` | Parametric EQ, Sound Enhancer, Normalisasi Gain, Stereo Reverb, & FFT 24-band tanpa alokasi heap tambahan |
 | **Jaringan & Cache** | `SharedHttpPool` + Media3 ExoPlayer | Mulai audio cepat (`500ms`), koneksi terpadu, & smart pre-cache lagu berikutnya |
 | **Ukuran Ramping** | R8 Full Obfuscation + Resource Shrinking | APK FOSS rilis hanya **~6.16 MB** (`~150 KB/ABI` untuk library native Rust) |
 
@@ -123,8 +123,9 @@
     <td width="50%" valign="top">
 
 ### 🎛️ Audio & Native Rust DSP
-- **Liquid Glass Audio Visualizer** 24-band real-time tanpa izin mikrofon
-- **Parametric Equalizer**, impor profil AutoEQ, & **Stereo Reverb** diproses native di Rust
+- **Liquid Glass Audio Visualizer** 24-band real-time tanpa izin mikrofon dengan 4 gaya: **Bars, Mirror, Wave, & Pulse**
+- **Sonara Sound Enhancer** — bass, kejernihan, lebar stereo, keseimbangan, & kompresor loudness dengan 6 preset, diproses native di Rust
+- **Parametric Equalizer**, impor profil AutoEQ, & **Stereo Reverb** diproses native di Rust (tersimpan otomatis sejak cold start)
 - Normalisasi volume lintas format (`PCM16/24/32/Float`) & *Crossfade* mulus
 - Kontrol kecepatan, *pitch*, serta mode **Varispeed** secara real-time
 - Dukungan pemrosesan audio hemat CPU dengan fallback Kotlin otomatis

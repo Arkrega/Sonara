@@ -51,6 +51,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -78,14 +79,19 @@ import com.sonara.music.constants.ReverbWetLevelKey
 import com.sonara.music.constants.ReverbDryLevelKey
 import com.sonara.music.constants.ReverbWidthKey
 import com.sonara.music.constants.ReverbDecayKey
-import com.sonara.music.eq.data.ReverbConfig
 import com.sonara.music.eq.data.ReverbPresetType
 import kotlin.math.roundToInt
 import com.sonara.music.eq.audio.RegaReverbManager
+import com.sonara.music.eq.audio.SoundEnhancerManager
 import com.sonara.music.eq.data.ParametricEQBand
 import com.sonara.music.eq.data.SavedEQProfile
+import com.sonara.music.eq.data.toEnhancerConfig
+import com.sonara.music.eq.data.toReverbConfig
 import com.sonara.music.ui.theme.RegaColor
-import com.sonara.music.utils.rememberPreference
+import com.sonara.music.utils.dataStore
+import com.sonara.music.utils.safeDataStoreEdit
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlin.math.round
 import com.sonara.music.ui.component.glass.SonaraSwitch
 import com.sonara.music.ui.component.glass.regaTopAppBarGlass
@@ -108,14 +114,7 @@ fun EqScreen(
     var showRenameDialog by remember { mutableStateOf<SavedEQProfile?>(null) }
     var showDeleteDialog by remember { mutableStateOf<SavedEQProfile?>(null) }
 
-    var savedReverbEnabled by rememberPreference(ReverbEnabledKey, defaultValue = false)
-    var savedReverbPreset by rememberPreference(ReverbPresetKey, defaultValue = 0)
-    var savedReverbRoomSize by rememberPreference(ReverbRoomSizeKey, defaultValue = 0.35f)
-    var savedReverbDamping by rememberPreference(ReverbDampingKey, defaultValue = 0.50f)
-    var savedReverbWetLevel by rememberPreference(ReverbWetLevelKey, defaultValue = 0.25f)
-    var savedReverbDryLevel by rememberPreference(ReverbDryLevelKey, defaultValue = 0.95f)
-    var savedReverbWidth by rememberPreference(ReverbWidthKey, defaultValue = 0.70f)
-    var savedReverbDecay by rememberPreference(ReverbDecayKey, defaultValue = 0.30f)
+    val scope = rememberCoroutineScope()
 
     val reverbSupported by RegaReverbManager.isSupported.collectAsStateWithLifecycle()
     val reverbEnabled by RegaReverbManager.isEnabled.collectAsStateWithLifecycle()
@@ -129,24 +128,30 @@ fun EqScreen(
     val reverbWidth by RegaReverbManager.width.collectAsStateWithLifecycle()
     val reverbDecay by RegaReverbManager.decay.collectAsStateWithLifecycle()
 
+    // Hydrate DSP engines from DataStore when the screen opens (MusicService also
+    // keeps them in sync; applying the same config twice is a no-op).
     LaunchedEffect(Unit) {
-        val presetType = ReverbPresetType.fromId(savedReverbPreset)
-        if (presetType == ReverbPresetType.CUSTOM) {
-            RegaReverbManager.applyFullConfig(
-                ReverbConfig(
-                    enabled = savedReverbEnabled,
-                    presetType = ReverbPresetType.CUSTOM,
-                    roomSize = savedReverbRoomSize,
-                    damping = savedReverbDamping,
-                    wetLevel = savedReverbWetLevel,
-                    dryLevel = savedReverbDryLevel,
-                    width = savedReverbWidth,
-                    decay = savedReverbDecay
-                )
-            )
-        } else {
-            RegaReverbManager.setPreset(presetType)
-            RegaReverbManager.setEnabled(savedReverbEnabled)
+        val persisted = context.dataStore.data.first()
+        RegaReverbManager.applyFullConfig(persisted.toReverbConfig())
+        SoundEnhancerManager.applyConfig(persisted.toEnhancerConfig())
+    }
+
+    // Persist a complete, self-consistent reverb snapshot in a single DataStore write.
+    // Writing every field atomically prevents a custom tweak made after choosing a
+    // preset from pairing the new value with stale fields from another preset.
+    fun persistReverbSnapshot() {
+        val snapshot = RegaReverbManager.config.value
+        scope.launch {
+            context.safeDataStoreEdit { prefs ->
+                prefs[ReverbEnabledKey] = snapshot.enabled
+                prefs[ReverbPresetKey] = snapshot.presetType.id
+                prefs[ReverbRoomSizeKey] = snapshot.roomSize
+                prefs[ReverbDampingKey] = snapshot.damping
+                prefs[ReverbWetLevelKey] = snapshot.wetLevel
+                prefs[ReverbDryLevelKey] = snapshot.dryLevel
+                prefs[ReverbWidthKey] = snapshot.width
+                prefs[ReverbDecayKey] = snapshot.decay
+            }
         }
     }
 
@@ -637,7 +642,7 @@ fun EqScreen(
                                 checked = reverbEnabled && reverbSupported,
                                 onCheckedChange = { isChecked ->
                                     RegaReverbManager.setEnabled(isChecked)
-                                    savedReverbEnabled = isChecked
+                                    persistReverbSnapshot()
                                 },
                                 enabled = reverbSupported,
                                 colors = SwitchDefaults.colors(
@@ -674,7 +679,7 @@ fun EqScreen(
                                         selected = isSelected,
                                         onClick = {
                                             RegaReverbManager.setPreset(presetValue)
-                                            savedReverbPreset = presetValue.id
+                                            persistReverbSnapshot()
                                         },
                                         label = { Text(stringResource(stringResId)) },
                                         colors = FilterChipDefaults.filterChipColors(
@@ -702,8 +707,7 @@ fun EqScreen(
                                     value = reverbRoomSize,
                                     onValueChange = {
                                         RegaReverbManager.setRoomSize(it)
-                                        savedReverbPreset = ReverbPresetType.CUSTOM.id
-                                        savedReverbRoomSize = it
+                                        persistReverbSnapshot()
                                     }
                                 )
                                 ReverbSliderRow(
@@ -711,8 +715,7 @@ fun EqScreen(
                                     value = reverbDamping,
                                     onValueChange = {
                                         RegaReverbManager.setDamping(it)
-                                        savedReverbPreset = ReverbPresetType.CUSTOM.id
-                                        savedReverbDamping = it
+                                        persistReverbSnapshot()
                                     }
                                 )
                                 ReverbSliderRow(
@@ -720,8 +723,7 @@ fun EqScreen(
                                     value = reverbWetLevel,
                                     onValueChange = {
                                         RegaReverbManager.setWetLevel(it)
-                                        savedReverbPreset = ReverbPresetType.CUSTOM.id
-                                        savedReverbWetLevel = it
+                                        persistReverbSnapshot()
                                     }
                                 )
                                 ReverbSliderRow(
@@ -729,8 +731,7 @@ fun EqScreen(
                                     value = reverbDryLevel,
                                     onValueChange = {
                                         RegaReverbManager.setDryLevel(it)
-                                        savedReverbPreset = ReverbPresetType.CUSTOM.id
-                                        savedReverbDryLevel = it
+                                        persistReverbSnapshot()
                                     }
                                 )
                                 ReverbSliderRow(
@@ -738,8 +739,7 @@ fun EqScreen(
                                     value = reverbWidth,
                                     onValueChange = {
                                         RegaReverbManager.setWidth(it)
-                                        savedReverbPreset = ReverbPresetType.CUSTOM.id
-                                        savedReverbWidth = it
+                                        persistReverbSnapshot()
                                     }
                                 )
                                 ReverbSliderRow(
@@ -747,14 +747,17 @@ fun EqScreen(
                                     value = reverbDecay,
                                     onValueChange = {
                                         RegaReverbManager.setDecay(it)
-                                        savedReverbPreset = ReverbPresetType.CUSTOM.id
-                                        savedReverbDecay = it
+                                        persistReverbSnapshot()
                                     }
                                 )
                             }
                         }
                     }
                 }
+            }
+
+            item {
+                EnhancerSection()
             }
         }
     }

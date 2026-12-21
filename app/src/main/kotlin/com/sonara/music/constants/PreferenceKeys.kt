@@ -17,7 +17,15 @@ val EnableHighRefreshRateKey = booleanPreferencesKey("enableHighRefreshRate")
 val EnableLandscapeScalingKey = booleanPreferencesKey("enableLandscapeScaling")
 val EnableLiquidGlassKey = booleanPreferencesKey("enableLiquidGlass")
 val ShowAudioVisualizerKey = booleanPreferencesKey("showAudioVisualizer")
+val VisualizerStyleKey = stringPreferencesKey("visualizerStyle")
 val LiquidGlassPresetKey = stringPreferencesKey("liquidGlassPreset")
+
+enum class VisualizerStyle {
+    BARS,
+    MIRROR,
+    WAVE,
+    PULSE,
+}
 
 enum class LiquidGlassPreset {
     CRYSTAL,
@@ -155,6 +163,12 @@ val ReverbWetLevelKey = floatPreferencesKey("reverbWetLevel")
 val ReverbDryLevelKey = floatPreferencesKey("reverbDryLevel")
 val ReverbWidthKey = floatPreferencesKey("reverbWidth")
 val ReverbDecayKey = floatPreferencesKey("reverbDecay")
+val EnhancerEnabledKey = booleanPreferencesKey("enhancerEnabled")
+val EnhancerBassKey = floatPreferencesKey("enhancerBassDb")
+val EnhancerClarityKey = floatPreferencesKey("enhancerClarityDb")
+val EnhancerWidthKey = floatPreferencesKey("enhancerWidth")
+val EnhancerBalanceKey = floatPreferencesKey("enhancerBalance")
+val EnhancerCompressorKey = booleanPreferencesKey("enhancerCompressor")
 
 val PersistentQueueKey = booleanPreferencesKey("persistentQueue")
 val PersistentShuffleAcrossQueuesKey = booleanPreferencesKey("persistentShuffleAcrossQueues")

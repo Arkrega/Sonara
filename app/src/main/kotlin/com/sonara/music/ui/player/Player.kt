@@ -183,6 +183,8 @@ import com.sonara.music.constants.SquigglySliderKey
 import com.sonara.music.constants.ThumbnailCornerRadius
 import com.sonara.music.constants.UseNewPlayerDesignKey
 import com.sonara.music.constants.VideoPlaybackEnabledKey
+import com.sonara.music.constants.VisualizerStyle
+import com.sonara.music.constants.VisualizerStyleKey
 import com.sonara.music.db.entities.LyricsEntity
 import com.sonara.music.extensions.metadata
 import com.sonara.music.extensions.togglePlayPause
@@ -276,6 +278,7 @@ fun BottomSheetPlayer(
     val cropAlbumArt by rememberPreference(CropAlbumArtKey, false)
     val videoPlaybackEnabled by rememberPreference(VideoPlaybackEnabledKey, defaultValue = true)
     val showAudioVisualizer by rememberPreference(ShowAudioVisualizerKey, defaultValue = true)
+    val visualizerStyle by rememberEnumPreference(VisualizerStyleKey, defaultValue = VisualizerStyle.BARS)
     val lifecycleOwner = LocalLifecycleOwner.current
     var isPlayerForeground by remember(lifecycleOwner) {
         mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
@@ -1090,6 +1093,7 @@ fun BottomSheetPlayer(
                     isPlaying = effectiveIsPlaying,
                     isVisible = !state.isCollapsed && isPlayerForeground && viewMode == NowPlayingViewMode.MAIN,
                     barColor = TextBackgroundColor,
+                    style = visualizerStyle,
                     modifier =
                         Modifier
                             .fillMaxWidth()
